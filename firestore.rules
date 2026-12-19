@@ -1,0 +1,240 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidChemical(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.formula is string && data.formula.size() >= 1 && data.formula.size() <= 80 &&
+        data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000 &&
+        data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 24 &&
+        data.ghsCategory is string && data.ghsCategory.size() >= 1 && data.ghsCategory.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isOptString(data, 'casNumber', 40) &&
+        (!('molecularWeight' in data) || (data.molecularWeight is number && data.molecularWeight >= 0 && data.molecularWeight <= 100000)) &&
+        isOptString(data, 'concentration', 60) &&
+        isOptString(data, 'location', 120) &&
+        isOptString(data, 'expirationDate', 32) &&
+        isOptString(data, 'openedDate', 32) &&
+        isOptString(data, 'incompatibilityGroup', 60) &&
+        isOptString(data, 'sdsNote', 1000);
+    }
+
+    function isValidEquipment(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 160 &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 80 &&
+        data.status in ['ACTIVE', 'MAINTENANCE', 'CALIBRATION_DUE', 'OUT_OF_SERVICE'] &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isOptString(data, 'principle', 1500) &&
+        isOptString(data, 'purpose', 1000) &&
+        isOptString(data, 'maintenanceNote', 1500) &&
+        isOptString(data, 'nextCalibrationDate', 32);
+    }
+
+    function isValidNotebook(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.experimentCode is string && data.experimentCode.size() >= 1 && data.experimentCode.size() <= 40 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.objective is string && data.objective.size() >= 1 && data.objective.size() <= 2000 &&
+        data.observations is string && data.observations.size() <= 5000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isOptString(data, 'projectId', 128) &&
+        isOptString(data, 'background', 3000) &&
+        isOptString(data, 'materials', 2500) &&
+        isOptString(data, 'results', 4000) &&
+        isOptString(data, 'analysis', 4000) &&
+        isOptString(data, 'errorNotes', 2000) &&
+        isOptString(data, 'conclusion', 2500) &&
+        isOptString(data, 'safetyNotes', 2500) &&
+        isOptString(data, 'provenanceLabel', 80);
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.researchQuestion is string && data.researchQuestion.size() >= 1 && data.researchQuestion.size() <= 2000 &&
+        data.stage is string && data.stage.size() >= 1 && data.stage.size() <= 80 &&
+        data.progressPercent is int && data.progressPercent >= 0 && data.progressPercent <= 100 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isOptString(data, 'notes', 3000) &&
+        (!('linkedNotebookCount' in data) || (data.linkedNotebookCount is int && data.linkedNotebookCount >= 0 && data.linkedNotebookCount <= 10000));
+    }
+
+    function isValidLibraryDoc(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 250 &&
+        data.folder is string && data.folder.size() >= 1 && data.folder.size() <= 80 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time &&
+        isOptString(data, 'authors', 300) &&
+        (!('year' in data) || (data.year is int && data.year >= 1800 && data.year <= 2100)) &&
+        isOptString(data, 'doi', 120) &&
+        isOptString(data, 'url', 500) &&
+        isOptString(data, 'notes', 4000) &&
+        isOptString(data, 'aiSummary', 4000);
+    }
+
+    function isValidAiThread(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 60 &&
+        data.lastModel is string && data.lastModel.size() >= 1 && data.lastModel.size() <= 80 &&
+        data.messages is list && data.messages.size() <= 60 &&
+        (data.messages.size() == 0 || data.messages[0] is string) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCalculation(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.inputSummary is string && data.inputSummary.size() <= 1500 &&
+        data.resultSummary is string && data.resultSummary.size() <= 2000 &&
+        data.formulaUsed is string && data.formulaUsed.size() <= 1000 &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        isOptString(data, 'assumptions', 1500) &&
+        isOptString(data, 'provenanceType', 80);
+    }
+
+    match /users/{userId} {
+      allow get: if false;
+      allow list: if false;
+      allow write: if false;
+
+      match /chemicals/{chemicalId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(chemicalId);
+        allow create: if isOwner(userId) && isValidId(chemicalId) &&
+          incoming().keys().hasAll(['userId', 'name', 'formula', 'quantity', 'unit', 'ghsCategory', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'formula', 'casNumber', 'molecularWeight', 'concentration', 'quantity', 'unit', 'location', 'expirationDate', 'openedDate', 'ghsCategory', 'incompatibilityGroup', 'sdsNote', 'createdAt', 'updatedAt']) &&
+          isValidChemical(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(chemicalId) &&
+          isValidChemical(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'formula', 'casNumber', 'molecularWeight', 'concentration', 'quantity', 'unit', 'location', 'expirationDate', 'openedDate', 'ghsCategory', 'incompatibilityGroup', 'sdsNote', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(chemicalId);
+      }
+
+      match /equipment/{equipmentId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(equipmentId);
+        allow create: if isOwner(userId) && isValidId(equipmentId) &&
+          incoming().keys().hasAll(['userId', 'name', 'category', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'name', 'category', 'status', 'principle', 'purpose', 'maintenanceNote', 'nextCalibrationDate', 'createdAt', 'updatedAt']) &&
+          isValidEquipment(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(equipmentId) &&
+          isValidEquipment(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'status', 'principle', 'purpose', 'maintenanceNote', 'nextCalibrationDate', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(equipmentId);
+      }
+
+      match /notebooks/{notebookId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(notebookId);
+        allow create: if isOwner(userId) && isValidId(notebookId) &&
+          incoming().keys().hasAll(['userId', 'experimentCode', 'title', 'objective', 'observations', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'experimentCode', 'title', 'projectId', 'objective', 'background', 'materials', 'observations', 'results', 'analysis', 'errorNotes', 'conclusion', 'safetyNotes', 'provenanceLabel', 'createdAt', 'updatedAt']) &&
+          isValidNotebook(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(notebookId) &&
+          isValidNotebook(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['experimentCode', 'title', 'projectId', 'objective', 'background', 'materials', 'observations', 'results', 'analysis', 'errorNotes', 'conclusion', 'safetyNotes', 'provenanceLabel', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(notebookId);
+      }
+
+      match /projects/{projectId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(projectId);
+        allow create: if isOwner(userId) && isValidId(projectId) &&
+          incoming().keys().hasAll(['userId', 'title', 'researchQuestion', 'stage', 'progressPercent', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'researchQuestion', 'stage', 'progressPercent', 'notes', 'linkedNotebookCount', 'createdAt', 'updatedAt']) &&
+          isValidProject(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(projectId) &&
+          isValidProject(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'researchQuestion', 'stage', 'progressPercent', 'notes', 'linkedNotebookCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(projectId);
+      }
+
+      match /library/{docId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow create: if isOwner(userId) && isValidId(docId) &&
+          incoming().keys().hasAll(['userId', 'title', 'folder', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'folder', 'authors', 'year', 'doi', 'url', 'notes', 'aiSummary', 'createdAt', 'updatedAt']) &&
+          isValidLibraryDoc(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(docId) &&
+          isValidLibraryDoc(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'folder', 'authors', 'year', 'doi', 'url', 'notes', 'aiSummary', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      match /ai_threads/{threadId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(threadId);
+        allow create: if isOwner(userId) && isValidId(threadId) &&
+          incoming().keys().hasAll(['userId', 'title', 'mode', 'lastModel', 'messages', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['userId', 'title', 'mode', 'lastModel', 'messages', 'createdAt', 'updatedAt']) &&
+          isValidAiThread(incoming(), userId);
+        allow update: if isOwner(userId) && isValidId(threadId) &&
+          isValidAiThread(incoming(), userId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'mode', 'lastModel', 'messages', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(threadId);
+      }
+
+      match /calculations/{calcId} {
+        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(calcId);
+        allow create: if isOwner(userId) && isValidId(calcId) &&
+          incoming().keys().hasAll(['userId', 'category', 'title', 'inputSummary', 'resultSummary', 'formulaUsed', 'createdAt']) &&
+          incoming().keys().hasOnly(['userId', 'category', 'title', 'inputSummary', 'resultSummary', 'formulaUsed', 'assumptions', 'provenanceType', 'createdAt']) &&
+          isValidCalculation(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(calcId);
+      }
+    }
+  }
+}

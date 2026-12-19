@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "ChemicalItem": {
+      "title": "ChemicalItem",
+      "description": "Bản ghi hóa chất trong kho phòng thí nghiệm của người dùng.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "UID chủ sở hữu." },
+        "name": { "type": "string", "description": "Tên hóa chất." },
+        "formula": { "type": "string", "description": "Công thức hóa học." },
+        "casNumber": { "type": "string", "description": "Số CAS nếu có xác minh." },
+        "molecularWeight": { "type": "number", "description": "Khối lượng mol (g/mol)." },
+        "concentration": { "type": "string", "description": "Nồng độ." },
+        "quantity": { "type": "number", "description": "Số lượng tồn kho." },
+        "unit": { "type": "string", "description": "Đơn vị SI." },
+        "location": { "type": "string", "description": "Vị trí bảo quản." },
+        "expirationDate": { "type": "string", "description": "Hạn sử dụng." },
+        "openedDate": { "type": "string", "description": "Ngày mở nắp." },
+        "ghsCategory": { "type": "string", "description": "Phân loại nguy hại GHS." },
+        "incompatibilityGroup": { "type": "string", "description": "Nhóm tương kỵ hóa chất." },
+        "sdsNote": { "type": "string", "description": "Ghi chú SDS." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client gửi FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client gửi FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "formula", "quantity", "unit", "ghsCategory", "createdAt", "updatedAt"]
+    },
+    "LabEquipment": {
+      "title": "LabEquipment",
+      "description": "Thiết bị và dụng cụ phòng thí nghiệm.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "MAINTENANCE", "CALIBRATION_DUE", "OUT_OF_SERVICE"] },
+        "principle": { "type": "string" },
+        "purpose": { "type": "string" },
+        "maintenanceNote": { "type": "string" },
+        "nextCalibrationDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "category", "status", "createdAt", "updatedAt"]
+    },
+    "NotebookEntry": {
+      "title": "NotebookEntry",
+      "description": "Bản ghi sổ tay phòng thí nghiệm điện tử (ELN).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "experimentCode": { "type": "string" },
+        "title": { "type": "string" },
+        "projectId": { "type": "string" },
+        "objective": { "type": "string" },
+        "background": { "type": "string" },
+        "materials": { "type": "string" },
+        "observations": { "type": "string" },
+        "results": { "type": "string" },
+        "analysis": { "type": "string" },
+        "errorNotes": { "type": "string" },
+        "conclusion": { "type": "string" },
+        "safetyNotes": { "type": "string" },
+        "provenanceLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "experimentCode", "title", "objective", "observations", "createdAt", "updatedAt"]
+    },
+    "ResearchProject": {
+      "title": "ResearchProject",
+      "description": "Dự án nghiên cứu hóa học theo 8 bước.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "researchQuestion": { "type": "string" },
+        "stage": { "type": "string" },
+        "progressPercent": { "type": "integer" },
+        "notes": { "type": "string" },
+        "linkedNotebookCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "researchQuestion", "stage", "progressPercent", "createdAt", "updatedAt"]
+    },
+    "LibraryReference": {
+      "title": "LibraryReference",
+      "description": "Tài liệu khoa học và ghi chú cá nhân.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "folder": { "type": "string" },
+        "authors": { "type": "string" },
+        "year": { "type": "integer" },
+        "doi": { "type": "string" },
+        "url": { "type": "string" },
+        "notes": { "type": "string" },
+        "aiSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "folder", "createdAt", "updatedAt"]
+    },
+    "AiThread": {
+      "title": "AiThread",
+      "description": "Lịch sử hội thoại với trợ lý AI hóa học.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "mode": { "type": "string" },
+        "lastModel": { "type": "string" },
+        "messages": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "mode", "lastModel", "messages", "createdAt", "updatedAt"]
+    },
+    "CalculationRecord": {
+      "title": "CalculationRecord",
+      "description": "Lịch sử tính toán xác định và mô phỏng.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string" },
+        "title": { "type": "string" },
+        "inputSummary": { "type": "string" },
+        "resultSummary": { "type": "string" },
+        "formulaUsed": { "type": "string" },
+        "assumptions": { "type": "string" },
+        "provenanceType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "inputSummary", "resultSummary", "formulaUsed", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/chemicals/{chemicalId}": {
+      "schema": { "$ref": "#/entities/ChemicalItem" },
+      "description": "Kho hóa chất riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/LabEquipment" },
+      "description": "Thiết bị phòng lab riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/notebooks/{notebookId}": {
+      "schema": { "$ref": "#/entities/NotebookEntry" },
+      "description": "Sổ tay ELN riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/ResearchProject" },
+      "description": "Dự án nghiên cứu riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/library/{docId}": {
+      "schema": { "$ref": "#/entities/LibraryReference" },
+      "description": "Thư viện tài liệu riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/ai_threads/{threadId}": {
+      "schema": { "$ref": "#/entities/AiThread" },
+      "description": "Lịch sử hội thoại AI riêng biệt theo từng tài khoản."
+    },
+    "/users/{userId}/calculations/{calcId}": {
+      "schema": { "$ref": "#/entities/CalculationRecord" },
+      "description": "Lịch sử tính toán và mô phỏng riêng biệt theo từng tài khoản."
+    }
+  }
+}
