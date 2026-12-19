@@ -106,8 +106,8 @@ enum class DiagnosticStepId(val titleVi: String, val titleEn: String, val descVi
     SHORT_REQUEST(
         "1. Yêu cầu API ngắn",
         "1. Short API Request",
-        "Gọi trực tiếp gemini-4-hydrogen (không fallback), xác nhận phản hồi & FinishReason.",
-        "Calls gemini-4-hydrogen directly (no fallback) and checks response & FinishReason."
+        "Gọi trực tiếp gemini-3.5-flash-lite (không fallback), xác nhận phản hồi & FinishReason.",
+        "Calls gemini-3.5-flash-lite directly (no fallback) and checks response & FinishReason."
     ),
     STREAM_MULTITURN(
         "2. Streaming & hội thoại nhiều lượt",
@@ -118,8 +118,8 @@ enum class DiagnosticStepId(val titleVi: String, val titleEn: String, val descVi
     CHEMICAL_IMAGE(
         "3. Xử lý ảnh hóa học",
         "3. Chemical Image Analysis",
-        "Gửi ảnh ARGB_8888 (mẫu KMnO₄/H₂SO₄ hoặc ảnh bạn chọn) cho gemini-4-hydrogen đọc và phân tích.",
-        "Sends an ARGB_8888 chemistry diagram (or picked photo) to gemini-4-hydrogen."
+        "Gửi ảnh ARGB_8888 (mẫu KMnO₄/H₂SO₄ hoặc ảnh bạn chọn) cho gemini-3.5-flash-lite đọc và phân tích.",
+        "Sends an ARGB_8888 chemistry diagram (or picked photo) to gemini-3.5-flash-lite."
     ),
     APP_CHECK_HEALTH(
         "4. App Check, Timeout & Quota",
@@ -247,7 +247,7 @@ fun evaluateMultiTurnRecall(response: String, expectedTokens: List<String>): Boo
 
 /**
  * Creates a crisp software ARGB_8888 chemical diagram bitmap in memory so the user can
- * run a real multimodal Gemini 4 Hydrogen check immediately without needing an image file.
+ * run a real multimodal Gemini check immediately without needing an image file.
  */
 fun createSampleChemistryBitmap(): Bitmap {
     val width = 640

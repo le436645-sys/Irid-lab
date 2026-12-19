@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.core.AiModelPreference
 import com.example.core.AiResponseLength
 import com.example.core.AppLang
+import com.example.core.LabSoundEffects
 import com.example.core.LanguagePreferences
 import com.example.data.ALL_CONFIGURED_MODELS
 import com.example.data.AiChatMode
@@ -21,7 +22,6 @@ import com.example.data.DiagnosticStepId
 import com.example.data.DiagnosticStepResult
 import com.example.data.DiagnosticStepStatus
 import com.example.data.EquipmentStatus
-import com.example.data.LITE_MODEL_ID
 import com.example.data.LabEquipment
 import com.example.data.LabRepository
 import com.example.data.LibraryReference
@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 sealed interface DataUiState<out T> {
@@ -92,8 +93,11 @@ class WorkstationViewModel(
     private val _responseLength = MutableStateFlow(AiResponseLength.CONCISE)
     val responseLength: StateFlow<AiResponseLength> = _responseLength.asStateFlow()
 
-    private val _modelPreference = MutableStateFlow(AiModelPreference.AUTO_HYDROGEN)
+    private val _modelPreference = MutableStateFlow(AiModelPreference.AUTO_FAST)
     val modelPreference: StateFlow<AiModelPreference> = _modelPreference.asStateFlow()
+
+    private val _soundEffectsEnabled = MutableStateFlow(true)
+    val soundEffectsEnabled: StateFlow<Boolean> = _soundEffectsEnabled.asStateFlow()
 
     init {
         prefs?.let { lp ->
@@ -107,6 +111,20 @@ class WorkstationViewModel(
                     _modelPreference.value = saved
                 }
             }
+            viewModelScope.launch {
+                lp.soundEffectsEnabledFlow.collect { enabled ->
+                    _soundEffectsEnabled.value = enabled
+                    LabSoundEffects.isEnabled = enabled
+                }
+            }
+        }
+    }
+
+    fun setSoundEffectsEnabled(enabled: Boolean) {
+        _soundEffectsEnabled.value = enabled
+        LabSoundEffects.isEnabled = enabled
+        prefs?.let { lp ->
+            viewModelScope.launch { lp.setSoundEffectsEnabled(enabled) }
         }
     }
 
@@ -237,9 +255,8 @@ class WorkstationViewModel(
     private var lastPendingRequest: PendingChatRequest? = null
 
     private fun activePrimaryModelId(): String = when (_modelPreference.value) {
-        AiModelPreference.AUTO_HYDROGEN, AiModelPreference.HYDROGEN_ONLY -> PRIMARY_MODEL_ID
-        AiModelPreference.BACKUP_38_FLASH -> BACKUP_MODEL_ID
-        AiModelPreference.LITE_35_FLASH -> LITE_MODEL_ID
+        AiModelPreference.AUTO_FAST, AiModelPreference.LITE_ONLY -> PRIMARY_MODEL_ID
+        AiModelPreference.SMART_38_FLASH -> BACKUP_MODEL_ID
     }
 
     fun setModelPreference(pref: AiModelPreference) {
@@ -271,9 +288,9 @@ class WorkstationViewModel(
     }
 
     fun stopChatStreaming() {
-        val job = activeChatJob ?: return
-        job.cancel()
+        val job = activeChatJob
         activeChatJob = null
+        job?.cancel()
         _chatStreaming.value = false
         val current = _chatMessages.value.toMutableList()
         if (current.isNotEmpty() && current.last().role == "model") {
@@ -283,8 +300,8 @@ class WorkstationViewModel(
             } else {
                 current[current.lastIndex] = last.copy(truncationReason = TruncationReason.INTERRUPTED)
             }
-            _chatMessages.value = current
         }
+        _chatMessages.value = current.filterNot { it.role == "model" && it.text.isBlank() }
     }
 
     fun loadThread(thread: AiThread) {
@@ -294,14 +311,15 @@ class WorkstationViewModel(
         _chatStreaming.value = false
         _activeThreadId.value = thread.id
         _chatMode.value = AiChatMode.entries.firstOrNull { it.name == thread.mode } ?: AiChatMode.GENERAL
-        _chatMessages.value = thread.messages.map { encoded ->
+        _chatMessages.value = thread.messages.mapNotNull { encoded ->
             val idx = encoded.indexOf("::")
             if (idx > 0) {
                 val role = encoded.substring(0, idx)
                 val body = encoded.substring(idx + 2)
-                ChatBubble(role = role, text = body, modelTag = if (role == "model") thread.lastModel else "")
+                if (role == "model" && body.isBlank()) null
+                else ChatBubble(role = role, text = body, modelTag = if (role == "model") thread.lastModel else "")
             } else {
-                ChatBubble(role = "user", text = encoded)
+                if (encoded.isBlank()) null else ChatBubble(role = "user", text = encoded)
             }
         }
         _chatError.value = null
@@ -341,14 +359,15 @@ class WorkstationViewModel(
             attachedFileName = attachedFileName,
             historyBeforeRequest = prevHistory
         )
-        _chatMessages.value = _chatMessages.value + ChatBubble("user", displayPrompt) + ChatBubble("model", "", "...")
+        val cleanedHistory = _chatMessages.value.filterNot { it.role == "model" && it.text.isBlank() }
+        _chatMessages.value = cleanedHistory + ChatBubble("user", displayPrompt) + ChatBubble("model", "", "...")
         executeChatRequest(lang, lastPendingRequest!!)
     }
 
     fun retryLastChatMessage(lang: AppLang) {
         if (_chatStreaming.value) return
         val req = lastPendingRequest ?: return
-        val current = _chatMessages.value.toMutableList()
+        val current = _chatMessages.value.filterNot { it.role == "model" && it.text.isBlank() }.toMutableList()
         if (current.isNotEmpty() && current.last().role == "model") {
             current[current.lastIndex] = ChatBubble("model", "", "...")
         } else {
@@ -372,7 +391,8 @@ class WorkstationViewModel(
         _chatError.value = null
         _chatStreaming.value = true
         activeChatJob?.cancel()
-        activeChatJob = viewModelScope.launch {
+        lateinit var requestJob: Job
+        requestJob = viewModelScope.launch {
             val reqStart = System.currentTimeMillis()
             val attemptedModel = activePrimaryModelId()
             try {
@@ -386,15 +406,19 @@ class WorkstationViewModel(
                     attachedFileText = req.attachedFileText,
                     modelPreference = _modelPreference.value,
                     onFallbackNotice = { from, to, reason ->
-                        showFallbackStatus(from, to, reason, lang)
+                        if (isActive && activeChatJob === requestJob) {
+                            showFallbackStatus(from, to, reason, lang)
+                        }
                     }
                 ) { accumulated, modelName ->
+                    if (!isActive || activeChatJob !== requestJob || accumulated.isBlank()) return@streamChat
                     val current = _chatMessages.value.toMutableList()
                     if (current.isNotEmpty() && current.last().role == "model") {
                         current[current.lastIndex] = ChatBubble("model", accumulated, modelName)
                         _chatMessages.value = current
                     }
                 }
+                if (!isActive || activeChatJob !== requestJob) return@launch
                 val latency = System.currentTimeMillis() - reqStart
                 recordConnectionSuccess(
                     modelUsed = result.modelUsed,
@@ -411,7 +435,7 @@ class WorkstationViewModel(
                         modelTag = result.modelUsed,
                         truncationReason = result.truncationReason
                     )
-                    _chatMessages.value = updated
+                    _chatMessages.value = updated.filterNot { it.role == "model" && it.text.isBlank() }
                 }
                 lastPendingRequest = null
                 // Persist thread to Firestore without failing a successful AI reply
@@ -422,27 +446,36 @@ class WorkstationViewModel(
                 labRepo.saveAiThread(_activeThreadId.value, title, _chatMode.value.name, result.modelUsed, serialized)
                     .onSuccess { id -> _activeThreadId.value = id }
             } catch (e: CancellationException) {
+                if (activeChatJob === requestJob) {
+                    _chatMessages.value = _chatMessages.value.filterNot { it.role == "model" && it.text.isBlank() }
+                }
                 throw e
             } catch (e: Exception) {
-                val errMsg = friendlyAiError(e, lang)
-                recordConnectionError(attemptedModel, classifyAiError(e), errMsg, formatTechnicalErrorDetail(e))
-                _chatError.value = errMsg
-                val current = _chatMessages.value.toMutableList()
-                if (current.isNotEmpty() && current.last().role == "model") {
-                    val last = current.last()
-                    if (last.text.isBlank()) {
-                        current.removeAt(current.lastIndex)
-                    } else {
-                        // Never leave truncated output silently marked as complete
-                        current[current.lastIndex] = last.copy(truncationReason = TruncationReason.INTERRUPTED)
+                if (activeChatJob === requestJob) {
+                    val errMsg = friendlyAiError(e, lang)
+                    recordConnectionError(attemptedModel, classifyAiError(e), errMsg, formatTechnicalErrorDetail(e))
+                    _chatError.value = errMsg
+                    val current = _chatMessages.value.toMutableList()
+                    if (current.isNotEmpty() && current.last().role == "model") {
+                        val last = current.last()
+                        if (last.text.isBlank()) {
+                            current.removeAt(current.lastIndex)
+                        } else {
+                            // Never leave truncated output silently marked as complete
+                            current[current.lastIndex] = last.copy(truncationReason = TruncationReason.INTERRUPTED)
+                        }
                     }
-                    _chatMessages.value = current
+                    _chatMessages.value = current.filterNot { it.role == "model" && it.text.isBlank() }
                 }
             } finally {
-                _chatStreaming.value = false
-                activeChatJob = null
+                if (activeChatJob === requestJob) {
+                    _chatStreaming.value = false
+                    activeChatJob = null
+                    _chatMessages.value = _chatMessages.value.filterNot { it.role == "model" && it.text.isBlank() }
+                }
             }
         }
+        activeChatJob = requestJob
     }
 
     // Helper one-shot AI calls for Spectroscopy / Observation / Equipment / Library
@@ -488,7 +521,7 @@ class WorkstationViewModel(
         _quickAiState.value = AsyncState.Idle
     }
 
-    // Real AI connection status & Gemini 4 Hydrogen diagnostics (starts strictly UNVERIFIED)
+    // Real AI connection status & Gemini diagnostics (starts strictly UNVERIFIED)
     private val _aiConnectionStatus = MutableStateFlow(AiConnectionStatus())
     val aiConnectionStatus: StateFlow<AiConnectionStatus> = _aiConnectionStatus.asStateFlow()
 
@@ -693,9 +726,9 @@ class WorkstationViewModel(
             _aiConnectionStatus.value = _aiConnectionStatus.value.copy(state = AiConnectionState.CHECKING)
         }
         val result = when (stepId) {
-            DiagnosticStepId.SHORT_REQUEST -> aiRepo.testShortRequestHydrogen(lang)
-            DiagnosticStepId.STREAM_MULTITURN -> aiRepo.testStreamingAndMultiTurnHydrogen(lang)
-            DiagnosticStepId.CHEMICAL_IMAGE -> aiRepo.testChemicalImageHydrogen(lang, customImage ?: createSampleChemistryBitmap())
+            DiagnosticStepId.SHORT_REQUEST -> aiRepo.testShortRequestPrimary(lang)
+            DiagnosticStepId.STREAM_MULTITURN -> aiRepo.testStreamingAndMultiTurnPrimary(lang)
+            DiagnosticStepId.CHEMICAL_IMAGE -> aiRepo.testChemicalImagePrimary(lang, customImage ?: createSampleChemistryBitmap())
             DiagnosticStepId.APP_CHECK_HEALTH -> aiRepo.inspectAppCheckStatus(lang)
         }
         updateStep(result)
@@ -723,7 +756,7 @@ class WorkstationViewModel(
         viewModelScope.launch {
             _diagnosticsRunning.value = true
             try {
-                val (cat, msg) = aiRepo.testTimeoutProbeHydrogen(lang)
+                val (cat, msg) = aiRepo.testTimeoutProbePrimary(lang)
                 _timeoutProbeResult.value = cat to msg
                 if (cat != AiErrorCategory.NONE) {
                     val counts = _observedErrorCounts.value.toMutableMap()

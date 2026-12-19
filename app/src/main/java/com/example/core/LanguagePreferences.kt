@@ -1,6 +1,7 @@
 package com.example.core
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -32,9 +33,9 @@ enum class AiResponseLength(
 }
 
 /**
- * Persisted 3-tier AI model routing mode for Irid lab.
- * [AUTO_HYDROGEN] prioritizes gemini-4-hydrogen and only visibly falls back to
- * gemini-3.8-flash on eligible transient errors (never silently to Flash-Lite).
+ * Persisted 2-model AI routing mode for Irid lab.
+ * [AUTO_FAST] prioritizes ultra-fast gemini-3.5-flash-lite and visibly falls back to
+ * gemini-3.8-flash on eligible transient errors (timeout/429/503/504).
  */
 enum class AiModelPreference(
     val code: String,
@@ -43,41 +44,38 @@ enum class AiModelPreference(
     val descVi: String,
     val descEn: String
 ) {
-    AUTO_HYDROGEN(
-        code = "auto_hydrogen",
-        labelVi = "Tự động (ưu tiên Hydrogen)",
-        labelEn = "Auto (Hydrogen first)",
-        descVi = "Ưu tiên gemini-4-hydrogen; chỉ dự phòng sang gemini-3.8-flash khi lỗi tạm thời (timeout/429/503/504) và báo rõ. Không tự hạ về Flash-Lite.",
-        descEn = "Prioritizes gemini-4-hydrogen; visibly falls back only to gemini-3.8-flash on transient errors (timeout/429/503/504). Never silently uses Flash-Lite."
+    AUTO_FAST(
+        code = "auto_fast",
+        labelVi = "Tự động — Nhanh (khuyên dùng)",
+        labelEn = "Auto — Fast (Recommended)",
+        descVi = "Ưu tiên gemini-3.5-flash-lite (phản hồi nhanh 1–2 giây); tự chuyển sang gemini-3.8-flash khi quá tải hoặc timeout.",
+        descEn = "Prioritizes fast gemini-3.5-flash-lite (1–2s response); visibly falls back to gemini-3.8-flash on overload or timeout."
     ),
-    HYDROGEN_ONLY(
-        code = "hydrogen_only",
-        labelVi = "Chỉ gemini-4-hydrogen",
-        labelEn = "gemini-4-hydrogen only",
-        descVi = "Cố định model chính gemini-4-hydrogen. Không chuyển model dự phòng nếu lỗi.",
-        descEn = "Locks requests to gemini-4-hydrogen with no fallback on error."
+    SMART_38_FLASH(
+        code = "smart_38_flash",
+        labelVi = "Ưu tiên gemini-3.8-flash",
+        labelEn = "gemini-3.8-flash first",
+        descVi = "Ưu tiên gemini-3.8-flash (Thinking.LOW); tự dự phòng về gemini-3.5-flash-lite nếu chậm hoặc lỗi 429/503.",
+        descEn = "Prioritizes gemini-3.8-flash (Thinking.LOW); falls back to gemini-3.5-flash-lite if slow or overloaded."
     ),
-    BACKUP_38_FLASH(
-        code = "backup_38_flash",
-        labelVi = "Chỉ gemini-3.8-flash",
-        labelEn = "gemini-3.8-flash only",
-        descVi = "Cố định model dự phòng cân bằng tốc độ/chất lượng gemini-3.8-flash. Không fallback.",
-        descEn = "Locks requests to balanced backup model gemini-3.8-flash with no fallback."
-    ),
-    LITE_35_FLASH(
-        code = "lite_35_flash",
-        labelVi = "Tiết kiệm gemini-3.5-flash-lite",
-        labelEn = "Economy gemini-3.5-flash-lite",
-        descVi = "Chủ động dùng model nhẹ, nhanh nhất gemini-3.5-flash-lite. Không fallback.",
-        descEn = "Manually selects lightweight economy model gemini-3.5-flash-lite with no fallback."
+    LITE_ONLY(
+        code = "lite_only",
+        labelVi = "Chỉ gemini-3.5-flash-lite",
+        labelEn = "gemini-3.5-flash-lite only",
+        descVi = "Cố định model nhẹ, tốc độ cao gemini-3.5-flash-lite. Không chuyển model dự phòng.",
+        descEn = "Locks requests to fast gemini-3.5-flash-lite with no fallback."
     );
 
     fun label(lang: AppLang): String = if (lang == AppLang.VI) labelVi else labelEn
     fun description(lang: AppLang): String = if (lang == AppLang.VI) descVi else descEn
 
     companion object {
-        fun fromCode(code: String?): AiModelPreference =
-            entries.firstOrNull { it.code == code } ?: AUTO_HYDROGEN
+        fun fromCode(code: String?): AiModelPreference = when (code) {
+            AUTO_FAST.code, "auto_hydrogen", "hydrogen_only" -> AUTO_FAST
+            SMART_38_FLASH.code, "backup_38_flash" -> SMART_38_FLASH
+            LITE_ONLY.code, "lite_35_flash" -> LITE_ONLY
+            else -> AUTO_FAST
+        }
     }
 }
 
@@ -85,6 +83,7 @@ class LanguagePreferences(private val context: Context) {
     private val langKey = stringPreferencesKey("app_language")
     private val aiLengthKey = stringPreferencesKey("ai_response_length")
     private val aiModelPrefKey = stringPreferencesKey("ai_model_preference")
+    private val soundEnabledKey = booleanPreferencesKey("sound_effects_enabled")
 
     val languageFlow: Flow<AppLang> = context.labDataStore.data.map { prefs ->
         when (prefs[langKey]) {
@@ -99,6 +98,10 @@ class LanguagePreferences(private val context: Context) {
 
     val aiModelPreferenceFlow: Flow<AiModelPreference> = context.labDataStore.data.map { prefs ->
         AiModelPreference.fromCode(prefs[aiModelPrefKey])
+    }
+
+    val soundEffectsEnabledFlow: Flow<Boolean> = context.labDataStore.data.map { prefs ->
+        prefs[soundEnabledKey] ?: true
     }
 
     suspend fun setLanguage(lang: AppLang) {
@@ -116,6 +119,12 @@ class LanguagePreferences(private val context: Context) {
     suspend fun setAiModelPreference(pref: AiModelPreference) {
         context.labDataStore.edit { prefs ->
             prefs[aiModelPrefKey] = pref.code
+        }
+    }
+
+    suspend fun setSoundEffectsEnabled(enabled: Boolean) {
+        context.labDataStore.edit { prefs ->
+            prefs[soundEnabledKey] = enabled
         }
     }
 }

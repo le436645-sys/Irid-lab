@@ -4,6 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,9 +60,12 @@ import com.example.core.label
 import com.example.core.tr
 import com.example.ui.theme.LabAmber
 import com.example.ui.theme.LabAmberContainer
+import com.example.ui.theme.LabBgDeep
+import com.example.ui.theme.LabBgSurface
 import com.example.ui.theme.LabBlue
 import com.example.ui.theme.LabBlueContainer
 import com.example.ui.theme.LabBorder
+import com.example.ui.theme.LabBorderBright
 import com.example.ui.theme.LabCard
 import com.example.ui.theme.LabCardElevated
 import com.example.ui.theme.LabCyan
@@ -80,16 +89,30 @@ fun GlassCard(
     elevated: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val bg = if (elevated) LabCardElevated else LabCard
+    val bgTop = if (elevated) LabCardElevated else LabCard
+    val bgBottom = if (elevated) LabCard else LabBgSurface
+    val resolvedBorder = if (borderColor == LabBorder) {
+        Brush.verticalGradient(
+            listOf(LabBorderBright.copy(alpha = 0.62f), LabBorder.copy(alpha = 0.78f))
+        )
+    } else {
+        Brush.verticalGradient(listOf(borderColor, borderColor.copy(alpha = 0.68f)))
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = bg.copy(alpha = 0.94f),
-        border = BorderStroke(1.dp, borderColor),
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, resolvedBorder),
         tonalElevation = 0.dp
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        listOf(bgTop.copy(alpha = 0.94f), bgBottom.copy(alpha = 0.88f))
+                    )
+                )
+                .padding(16.dp),
             content = content
         )
     }
@@ -163,7 +186,7 @@ fun SectionHeader(
     status: ModuleCapabilityStatus? = null,
     lang: AppLang = AppLang.VI
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -180,8 +203,20 @@ fun SectionHeader(
                 StatusBadge(status, lang)
             }
         }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .width(34.dp)
+                .height(2.5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(LabCyan, LabEmerald, LabViolet)
+                    )
+                )
+        )
         if (!subtitle.isNullOrBlank()) {
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -296,7 +331,17 @@ fun EmptyStateCard(
 
 @Composable
 fun LoadingBanner(text: String) {
-    GlassCard(borderColor = LabCyan.copy(alpha = 0.4f)) {
+    val infinite = rememberInfiniteTransition(label = "loading_banner_pulse")
+    val borderAlpha = infinite.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.72f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "loading_border_alpha"
+    )
+    GlassCard(borderColor = LabCyan.copy(alpha = borderAlpha.value)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)

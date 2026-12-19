@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,13 +57,13 @@ import com.example.core.AiModelPreference
 import com.example.core.AppLang
 import com.example.core.ModuleCapabilityStatus
 import com.example.core.ProvenanceType
+import com.example.core.rememberLabFeedback
 import com.example.core.signOutUser
 import com.example.core.tr
 import com.example.data.ALL_CONFIGURED_MODELS
 import com.example.data.AiErrorCategory
 import com.example.data.BACKUP_MODEL_ID
 import com.example.data.DiagnosticStepStatus
-import com.example.data.LITE_MODEL_ID
 import com.example.data.ModelProbeResult
 import com.example.data.PRIMARY_MODEL_ID
 import com.example.domain.FormulaAnalysis
@@ -292,7 +295,7 @@ fun AiSettingsScreen(vm: WorkstationViewModel, lang: AppLang) {
         item {
             SectionHeader(
                 title = tr(lang, "Quản lý Model AI & Provider", "AI Model & Provider Settings"),
-                subtitle = tr(lang, "Định tuyến 3 tầng qua Firebase AI Logic (bảo mật App Check) • Không tự hạ ngầm về Flash-Lite", "3-tier routing via Firebase AI Logic (App Check) • No silent downgrade to Flash-Lite"),
+                subtitle = tr(lang, "Định tuyến nhanh 2 model qua Firebase AI Logic (bảo mật App Check)", "Fast 2-model routing via Firebase AI Logic (App Check)"),
                 status = ModuleCapabilityStatus.IMPLEMENTED,
                 lang = lang
             )
@@ -304,12 +307,12 @@ fun AiSettingsScreen(vm: WorkstationViewModel, lang: AppLang) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Google Gemini (3-Tier Router)", style = MaterialTheme.typography.titleMedium, color = LabEmerald)
+                    Text("Google Gemini (Fast Router)", style = MaterialTheme.typography.titleMedium, color = LabEmerald)
                     StatusBadge(ModuleCapabilityStatus.IMPLEMENTED, lang)
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "• Chính: $PRIMARY_MODEL_ID (Thinking.LOW / MEDIUM)\n• Dự phòng: $BACKUP_MODEL_ID (Thinking.LOW / MEDIUM)\n• Tiết kiệm: $LITE_MODEL_ID (Thinking.MINIMAL / LOW)",
+                    "• Chính (nhanh): $PRIMARY_MODEL_ID (Thinking.MINIMAL / LOW)\n• Dự phòng: $BACKUP_MODEL_ID (Thinking.LOW)",
                     style = MonoTextStyle,
                     color = LabTextPrimary
                 )
@@ -386,7 +389,7 @@ fun AiSettingsScreen(vm: WorkstationViewModel, lang: AppLang) {
         item {
             GlassCard(borderColor = LabAmber.copy(alpha = 0.45f)) {
                 Text(
-                    tr(lang, "Kiểm tra khả dụng thực tế từng model", "Live Availability Probe (3 Models)"),
+                    tr(lang, "Kiểm tra khả dụng thực tế từng model", "Live Availability Probe (2 Models)"),
                     style = MaterialTheme.typography.titleSmall,
                     color = LabTextPrimary,
                     fontWeight = FontWeight.Bold
@@ -411,11 +414,11 @@ fun AiSettingsScreen(vm: WorkstationViewModel, lang: AppLang) {
                     if (probesRunning) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), color = LabBgDeep, strokeWidth = 2.dp)
                         Spacer(Modifier.width(8.dp))
-                        Text(tr(lang, "Đang kiểm tra 3 model…", "Probing 3 models…"), fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "Đang kiểm tra 2 model…", "Probing 2 models…"), fontWeight = FontWeight.Bold)
                     } else {
                         Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(tr(lang, "Kiểm tra cả 3 model", "Probe All 3 Models"), fontWeight = FontWeight.Bold)
+                        Text(tr(lang, "Kiểm tra cả 2 model", "Probe All 2 Models"), fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -423,9 +426,8 @@ fun AiSettingsScreen(vm: WorkstationViewModel, lang: AppLang) {
                     ALL_CONFIGURED_MODELS.forEach { modelId ->
                         val probe = modelProbes[modelId] ?: ModelProbeResult(modelId = modelId)
                         val roleLabel = when (modelId) {
-                            PRIMARY_MODEL_ID -> tr(lang, "CHÍNH", "PRIMARY")
-                            BACKUP_MODEL_ID -> tr(lang, "DỰ PHÒNG", "BACKUP")
-                            else -> tr(lang, "TIẾT KIỆM", "ECONOMY")
+                            PRIMARY_MODEL_ID -> tr(lang, "CHÍNH (NHANH)", "PRIMARY (FAST)")
+                            else -> tr(lang, "DỰ PHÒNG", "BACKUP")
                         }
                         val statusColor = when (probe.status) {
                             DiagnosticStepStatus.IDLE -> LabSlate
@@ -557,6 +559,8 @@ fun AppSettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val soundEnabled by vm.soundEffectsEnabled.collectAsStateWithLifecycle()
+    val labFeedback = rememberLabFeedback()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -566,7 +570,7 @@ fun AppSettingsScreen(
         item {
             SectionHeader(
                 title = tr(lang, "Cài đặt Ứng dụng", "Application Settings"),
-                subtitle = tr(lang, "Ngôn ngữ, tài khoản Google & cam kết minh bạch khoa học", "Language, Google session & scientific reliability charter"),
+                subtitle = tr(lang, "Ngôn ngữ, âm thanh phản hồi, tài khoản Google & độ tin cậy khoa học", "Language, tap sound effects, Google session & scientific reliability"),
                 status = ModuleCapabilityStatus.IMPLEMENTED,
                 lang = lang
             )
@@ -578,9 +582,58 @@ fun AppSettingsScreen(
                         Icon(Icons.Rounded.Language, contentDescription = null, tint = LabCyan)
                         Text(tr(lang, "Ngôn ngữ giao diện & AI", "Interface & AI Language"), style = MaterialTheme.typography.titleSmall, color = LabTextPrimary)
                     }
-                    OutlinedButton(onClick = onToggleLang, modifier = Modifier.testTag("settings_lang_toggle")) {
+                    OutlinedButton(
+                        onClick = {
+                            labFeedback.tap()
+                            onToggleLang()
+                        },
+                        modifier = Modifier.testTag("settings_lang_toggle")
+                    ) {
                         Text(if (lang == AppLang.VI) "Tiếng Việt" else "English")
                     }
+                }
+            }
+        }
+        item {
+            GlassCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.VolumeUp, contentDescription = null, tint = LabCyan)
+                        Column {
+                            Text(
+                                tr(lang, "Âm thanh phản hồi khi bấm", "Tap & Chat Sound Effects"),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = LabTextPrimary
+                            )
+                            Text(
+                                tr(lang, "Âm dịu nhẹ khi chạm nút, gửi và nhận AI", "Gentle feedback tones on taps, send, and AI replies"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LabTextMuted
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = soundEnabled,
+                        onCheckedChange = { checked ->
+                            vm.setSoundEffectsEnabled(checked)
+                            if (checked) labFeedback.tap()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LabBgDeep,
+                            checkedTrackColor = LabCyan,
+                            uncheckedThumbColor = LabSlate,
+                            uncheckedTrackColor = LabCard
+                        ),
+                        modifier = Modifier.testTag("settings_sound_toggle")
+                    )
                 }
             }
         }

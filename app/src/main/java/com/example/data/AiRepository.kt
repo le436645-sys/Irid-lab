@@ -49,14 +49,12 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 private const val TAG = "ChemAiRepo"
-const val PRIMARY_MODEL_ID = "gemini-4-hydrogen"
+const val PRIMARY_MODEL_ID = "gemini-3.5-flash-lite"
 const val BACKUP_MODEL_ID = "gemini-3.8-flash"
-const val LITE_MODEL_ID = "gemini-3.5-flash-lite"
-val ALL_CONFIGURED_MODELS: List<String> = listOf(PRIMARY_MODEL_ID, BACKUP_MODEL_ID, LITE_MODEL_ID)
+val ALL_CONFIGURED_MODELS: List<String> = listOf(PRIMARY_MODEL_ID, BACKUP_MODEL_ID)
 
-private const val PRIMARY_TIMEOUT_MS = 35_000L
-private const val BACKUP_TIMEOUT_MS = 35_000L
-private const val LITE_TIMEOUT_MS = 25_000L
+private const val PRIMARY_TIMEOUT_MS = 18_000L
+private const val BACKUP_TIMEOUT_MS = 25_000L
 
 private val TRANSIENT_HTTP = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP = Regex("\\b(?:400|401|403)\\b")
@@ -455,20 +453,20 @@ class AiRepository {
     }
 
     /**
-     * gemini-4-hydrogen and gemini-3.8-flash reject ThinkingLevel.MINIMAL with HTTP 400.
-     * Only gemini-3.5-flash-lite supports ThinkingLevel.MINIMAL.
+     * gemini-3.5-flash-lite supports ThinkingLevel.MINIMAL for ultra-fast responses.
+     * gemini-3.8-flash rejects ThinkingLevel.MINIMAL (HTTP 400), and MEDIUM/HIGH cause
+     * 25–40s silent thinking stalls, so cap gemini-3.8-flash at ThinkingLevel.LOW.
      */
     private fun thinkingLevelFor(modelId: String, responseLength: AiResponseLength): ThinkingLevel =
-        if (modelId == LITE_MODEL_ID) {
+        if (modelId == PRIMARY_MODEL_ID) {
             if (responseLength == AiResponseLength.DEEP) ThinkingLevel.LOW else ThinkingLevel.MINIMAL
         } else {
-            if (responseLength == AiResponseLength.DEEP) ThinkingLevel.MEDIUM else ThinkingLevel.LOW
+            ThinkingLevel.LOW
         }
 
     private fun timeoutFor(modelId: String): Long = when (modelId) {
-        PRIMARY_MODEL_ID -> PRIMARY_TIMEOUT_MS
         BACKUP_MODEL_ID -> BACKUP_TIMEOUT_MS
-        else -> LITE_TIMEOUT_MS
+        else -> PRIMARY_TIMEOUT_MS
     }
 
     private fun buildModel(
@@ -547,11 +545,12 @@ class AiRepository {
     }
 
     /**
-     * Explicit 3-tier model router:
-     * - [AiModelPreference.AUTO_HYDROGEN]: tries gemini-4-hydrogen first; only on eligible
-     *   transient errors (timeout / 429 / 503 / 504) visibly falls back to gemini-3.8-flash
-     *   and emits [onFallbackNotice]. Never falls back to gemini-3.5-flash-lite.
-     * - All other modes strictly execute the single selected model with zero fallback.
+     * 2-model fast router:
+     * - [AiModelPreference.AUTO_FAST]: tries ultra-fast gemini-3.5-flash-lite first; visibly fails over
+     *   to gemini-3.8-flash on transient errors (timeout / 429 / 503 / 504).
+     * - [AiModelPreference.SMART_38_FLASH]: tries gemini-3.8-flash (Thinking.LOW) first; falls back
+     *   to gemini-3.5-flash-lite if slow/overloaded.
+     * - [AiModelPreference.LITE_ONLY]: locks to gemini-3.5-flash-lite with no fallback.
      */
     private suspend fun <T> executeWithRouting(
         lang: AppLang,
@@ -560,48 +559,48 @@ class AiRepository {
         onFallbackNotice: ((fromModel: String, toModel: String, reason: String) -> Unit)? = null,
         block: suspend (GenerativeModel, String) -> T
     ): RoutedResult<T> {
-        val singleModelId = when (modelPreference) {
-            AiModelPreference.AUTO_HYDROGEN -> null
-            AiModelPreference.HYDROGEN_ONLY -> PRIMARY_MODEL_ID
-            AiModelPreference.BACKUP_38_FLASH -> BACKUP_MODEL_ID
-            AiModelPreference.LITE_35_FLASH -> LITE_MODEL_ID
+        val (firstModelId, secondModelId) = when (modelPreference) {
+            AiModelPreference.AUTO_FAST -> PRIMARY_MODEL_ID to BACKUP_MODEL_ID
+            AiModelPreference.SMART_38_FLASH -> BACKUP_MODEL_ID to PRIMARY_MODEL_ID
+            AiModelPreference.LITE_ONLY -> PRIMARY_MODEL_ID to null
         }
 
-        if (singleModelId != null) {
-            val model = modelFactory(singleModelId)
-            val result = withTimeout(timeoutFor(singleModelId)) { block(model, singleModelId) }
-            return RoutedResult(value = result, modelUsed = singleModelId)
+        val firstTimeoutMs = timeoutFor(firstModelId)
+        if (secondModelId == null) {
+            val model = modelFactory(firstModelId)
+            val result = withTimeout(firstTimeoutMs) { block(model, firstModelId) }
+            return RoutedResult(value = result, modelUsed = firstModelId)
         }
 
         val fallbackReason: String = try {
-            val primary = modelFactory(PRIMARY_MODEL_ID)
-            val result = withTimeout(PRIMARY_TIMEOUT_MS) { block(primary, PRIMARY_MODEL_ID) }
-            return RoutedResult(value = result, modelUsed = PRIMARY_MODEL_ID)
+            val primary = modelFactory(firstModelId)
+            val result = withTimeout(firstTimeoutMs) { block(primary, firstModelId) }
+            return RoutedResult(value = result, modelUsed = firstModelId)
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
-            val reason = if (lang == AppLang.VI) "Timeout (${PRIMARY_TIMEOUT_MS / 1000}s)" else "Timeout (${PRIMARY_TIMEOUT_MS / 1000}s)"
-            logAiWarn("Primary model ($PRIMARY_MODEL_ID) timed out; visibly failing over to $BACKUP_MODEL_ID", e)
+            val reason = "Timeout (${firstTimeoutMs / 1000}s)"
+            logAiWarn("Primary route ($firstModelId) timed out; failing over to $secondModelId", e)
             reason
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (!isTransient(e)) {
-                logAiError("Non-transient failure on $PRIMARY_MODEL_ID", e)
+                logAiError("Non-transient failure on $firstModelId", e)
                 throw e
             }
             val cat = classifyAiError(e)
             val reason = cat.label(lang)
-            logAiWarn("Primary model ($PRIMARY_MODEL_ID) hit transient error ($reason); visibly failing over to $BACKUP_MODEL_ID", e)
+            logAiWarn("Primary route ($firstModelId) hit transient error ($reason); failing over to $secondModelId", e)
             reason
         }
 
-        onFallbackNotice?.invoke(PRIMARY_MODEL_ID, BACKUP_MODEL_ID, fallbackReason)
-        val backup = modelFactory(BACKUP_MODEL_ID)
-        val backupResult = withTimeout(BACKUP_TIMEOUT_MS) { block(backup, BACKUP_MODEL_ID) }
+        onFallbackNotice?.invoke(firstModelId, secondModelId, fallbackReason)
+        val backup = modelFactory(secondModelId)
+        val backupResult = withTimeout(timeoutFor(secondModelId)) { block(backup, secondModelId) }
         return RoutedResult(
             value = backupResult,
-            modelUsed = BACKUP_MODEL_ID,
-            fallbackFromModel = PRIMARY_MODEL_ID,
+            modelUsed = secondModelId,
+            fallbackFromModel = firstModelId,
             fallbackReason = fallbackReason
         )
     }
@@ -614,7 +613,7 @@ class AiRepository {
         userMessage: String,
         attachedImage: Bitmap? = null,
         attachedFileText: String? = null,
-        modelPreference: AiModelPreference = AiModelPreference.AUTO_HYDROGEN,
+        modelPreference: AiModelPreference = AiModelPreference.AUTO_FAST,
         onFallbackNotice: ((fromModel: String, toModel: String, reason: String) -> Unit)? = null,
         onChunk: (accumulated: String, modelName: String) -> Unit
     ): AiStreamResult {
@@ -671,7 +670,10 @@ class AiRepository {
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     sb.append(delta)
-                    onChunk(sb.toString(), modelName)
+                    val acc = sb.toString()
+                    if (acc.isNotBlank()) {
+                        onChunk(acc, modelName)
+                    }
                 }
             }
             val result = sb.toString()
@@ -703,7 +705,7 @@ class AiRepository {
         lang: AppLang,
         prompt: String,
         image: Bitmap? = null,
-        modelPreference: AiModelPreference = AiModelPreference.AUTO_HYDROGEN,
+        modelPreference: AiModelPreference = AiModelPreference.AUTO_FAST,
         responseLength: AiResponseLength = AiResponseLength.CONCISE,
         onFallbackNotice: ((fromModel: String, toModel: String, reason: String) -> Unit)? = null,
         onChunk: ((String, String) -> Unit)? = null
@@ -736,7 +738,10 @@ class AiRepository {
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     sb.append(delta)
-                    onChunk?.invoke(sb.toString(), modelName)
+                    val acc = sb.toString()
+                    if (acc.isNotBlank()) {
+                        onChunk?.invoke(acc, modelName)
+                    }
                 }
             }
             val out = sb.toString()
@@ -767,7 +772,7 @@ class AiRepository {
     suspend fun generateSynthesisReport(
         lang: AppLang,
         compoundContext: String,
-        modelPreference: AiModelPreference = AiModelPreference.AUTO_HYDROGEN,
+        modelPreference: AiModelPreference = AiModelPreference.AUTO_FAST,
         onFallbackNotice: ((fromModel: String, toModel: String, reason: String) -> Unit)? = null
     ): SynthesisReport {
         val prompt = """
@@ -784,7 +789,7 @@ class AiRepository {
             modelFactory = { modelId ->
                 buildResearchModel(
                     modelName = modelId,
-                    level = thinkingLevelFor(modelId, AiResponseLength.STANDARD),
+                    level = thinkingLevelFor(modelId, AiResponseLength.CONCISE),
                     lang = lang
                 )
             },
@@ -909,7 +914,7 @@ class AiRepository {
     }
 
     suspend fun testConnection(lang: AppLang): Pair<String, Long> {
-        val result = testShortRequestHydrogen(lang)
+        val result = testShortRequestPrimary(lang)
         if (result.status == DiagnosticStepStatus.FAILED) {
             throw IllegalStateException(result.summary)
         }
@@ -918,13 +923,13 @@ class AiRepository {
     }
 
     /**
-     * Diagnostic 1: Direct unary call to gemini-4-hydrogen (NO fallback).
+     * Diagnostic 1: Direct unary call to PRIMARY_MODEL_ID (NO fallback).
      */
-    suspend fun testShortRequestHydrogen(lang: AppLang): DiagnosticStepResult {
+    suspend fun testShortRequestPrimary(lang: AppLang): DiagnosticStepResult {
         val now = System.currentTimeMillis()
         val start = System.currentTimeMillis()
         return try {
-            val model = buildModel(PRIMARY_MODEL_ID, ThinkingLevel.LOW, lang, AiResponseLength.CONCISE, sarcasticPersona = false)
+            val model = buildModel(PRIMARY_MODEL_ID, thinkingLevelFor(PRIMARY_MODEL_ID, AiResponseLength.CONCISE), lang, AiResponseLength.CONCISE, sarcasticPersona = false)
             val prompt = if (lang == AppLang.VI) {
                 "Trả lời đúng 1 dòng ngắn: OK — H₂SO₄ là axit mạnh."
             } else {
@@ -972,7 +977,7 @@ class AiRepository {
             currentCoroutineContext().ensureActive()
             val latency = System.currentTimeMillis() - start
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testShortRequestHydrogen timed out", e)
+            logAiError("testShortRequestPrimary timed out", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.SHORT_REQUEST,
                 status = DiagnosticStepStatus.FAILED,
@@ -988,7 +993,7 @@ class AiRepository {
         } catch (e: Exception) {
             val latency = System.currentTimeMillis() - start
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testShortRequestHydrogen failed", e)
+            logAiError("testShortRequestPrimary failed", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.SHORT_REQUEST,
                 status = DiagnosticStepStatus.FAILED,
@@ -1003,9 +1008,9 @@ class AiRepository {
     }
 
     /**
-     * Diagnostic 2: Direct 2-turn streaming conversation test on gemini-4-hydrogen (NO fallback).
+     * Diagnostic 2: Direct 2-turn streaming conversation test on PRIMARY_MODEL_ID (NO fallback).
      */
-    suspend fun testStreamingAndMultiTurnHydrogen(lang: AppLang): DiagnosticStepResult {
+    suspend fun testStreamingAndMultiTurnPrimary(lang: AppLang): DiagnosticStepResult {
         val now = System.currentTimeMillis()
         val start = System.currentTimeMillis()
         var firstTokenMs: Long? = null
@@ -1013,7 +1018,7 @@ class AiRepository {
         var lastFinish: String? = null
         var serverVersion: String? = null
         return try {
-            val model = buildModel(PRIMARY_MODEL_ID, ThinkingLevel.LOW, lang, AiResponseLength.CONCISE, sarcasticPersona = false)
+            val model = buildModel(PRIMARY_MODEL_ID, thinkingLevelFor(PRIMARY_MODEL_ID, AiResponseLength.CONCISE), lang, AiResponseLength.CONCISE, sarcasticPersona = false)
             val turn1Prompt = if (lang == AppLang.VI) {
                 "Hãy ghi nhớ thông tin mẫu thử sau: mã mẫu IRID-742, dung dịch KMnO₄ nồng độ 0,02 M. Chỉ trả lời: ĐÃ GHI NHỚ."
             } else {
@@ -1111,7 +1116,7 @@ class AiRepository {
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testStreamingAndMultiTurnHydrogen timed out", e)
+            logAiError("testStreamingAndMultiTurnPrimary timed out", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.STREAM_MULTITURN,
                 status = DiagnosticStepStatus.FAILED,
@@ -1130,7 +1135,7 @@ class AiRepository {
             throw e
         } catch (e: Exception) {
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testStreamingAndMultiTurnHydrogen failed", e)
+            logAiError("testStreamingAndMultiTurnPrimary failed", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.STREAM_MULTITURN,
                 status = DiagnosticStepStatus.FAILED,
@@ -1149,9 +1154,9 @@ class AiRepository {
     }
 
     /**
-     * Diagnostic 3: Direct multimodal chemical image analysis on gemini-4-hydrogen (NO fallback).
+     * Diagnostic 3: Direct multimodal chemical image analysis on PRIMARY_MODEL_ID (NO fallback).
      */
-    suspend fun testChemicalImageHydrogen(lang: AppLang, bitmap: Bitmap): DiagnosticStepResult {
+    suspend fun testChemicalImagePrimary(lang: AppLang, bitmap: Bitmap): DiagnosticStepResult {
         val now = System.currentTimeMillis()
         val start = System.currentTimeMillis()
         var firstTokenMs: Long? = null
@@ -1164,7 +1169,7 @@ class AiRepository {
             } else {
                 bitmap
             }
-            val model = buildModel(PRIMARY_MODEL_ID, ThinkingLevel.LOW, lang, AiResponseLength.CONCISE, sarcasticPersona = false)
+            val model = buildModel(PRIMARY_MODEL_ID, thinkingLevelFor(PRIMARY_MODEL_ID, AiResponseLength.CONCISE), lang, AiResponseLength.CONCISE, sarcasticPersona = false)
             val payload = content("user") {
                 image(safeBmp)
                 text(
@@ -1226,7 +1231,7 @@ class AiRepository {
         } catch (e: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testChemicalImageHydrogen timed out", e)
+            logAiError("testChemicalImagePrimary timed out", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.CHEMICAL_IMAGE,
                 status = DiagnosticStepStatus.FAILED,
@@ -1245,7 +1250,7 @@ class AiRepository {
             throw e
         } catch (e: Exception) {
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testChemicalImageHydrogen failed", e)
+            logAiError("testChemicalImagePrimary failed", e)
             DiagnosticStepResult(
                 id = DiagnosticStepId.CHEMICAL_IMAGE,
                 status = DiagnosticStepStatus.FAILED,
@@ -1298,9 +1303,9 @@ class AiRepository {
                 errorCategory = if (valid) AiErrorCategory.NONE else AiErrorCategory.APP_CHECK,
                 summary = if (valid) {
                     if (lang == AppLang.VI) {
-                        "App Check hợp lệ (còn hạn ~${expiresSec / 60} phút; đã ẩn giá trị token). Timeout: ${PRIMARY_TIMEOUT_MS / 1000}s / ${BACKUP_TIMEOUT_MS / 1000}s / ${LITE_TIMEOUT_MS / 1000}s."
+                        "App Check hợp lệ (còn hạn ~${expiresSec / 60} phút; đã ẩn giá trị token). Timeout: ${PRIMARY_TIMEOUT_MS / 1000}s / ${BACKUP_TIMEOUT_MS / 1000}s."
                     } else {
-                        "App Check valid (~${expiresSec / 60} min left; token hidden). Timeouts: ${PRIMARY_TIMEOUT_MS / 1000}s / ${BACKUP_TIMEOUT_MS / 1000}s / ${LITE_TIMEOUT_MS / 1000}s."
+                        "App Check valid (~${expiresSec / 60} min left; token hidden). Timeouts: ${PRIMARY_TIMEOUT_MS / 1000}s / ${BACKUP_TIMEOUT_MS / 1000}s."
                     }
                 } else {
                     if (lang == AppLang.VI) {
@@ -1346,12 +1351,12 @@ class AiRepository {
     }
 
     /**
-     * Real coroutine timeout probe on gemini-4-hydrogen (1ms window) to verify timeout
+     * Real coroutine timeout probe on PRIMARY_MODEL_ID (1ms window) to verify timeout
      * cancellation and Vietnamese error classification end-to-end without mocking.
      */
-    suspend fun testTimeoutProbeHydrogen(lang: AppLang): Pair<AiErrorCategory, String> {
+    suspend fun testTimeoutProbePrimary(lang: AppLang): Pair<AiErrorCategory, String> {
         return try {
-            val model = buildModel(PRIMARY_MODEL_ID, ThinkingLevel.LOW, lang, AiResponseLength.CONCISE, sarcasticPersona = false)
+            val model = buildModel(PRIMARY_MODEL_ID, thinkingLevelFor(PRIMARY_MODEL_ID, AiResponseLength.CONCISE), lang, AiResponseLength.CONCISE, sarcasticPersona = false)
             withTimeout(1L) {
                 model.generateContent("OK")
             }
@@ -1367,7 +1372,7 @@ class AiRepository {
             throw e
         } catch (e: Exception) {
             val rawDetail = formatTechnicalErrorDetail(e)
-            logAiError("testTimeoutProbeHydrogen failed", e)
+            logAiError("testTimeoutProbePrimary failed", e)
             classifyAiError(e) to "${friendlyAiError(e, lang)} [$rawDetail]"
         }
     }

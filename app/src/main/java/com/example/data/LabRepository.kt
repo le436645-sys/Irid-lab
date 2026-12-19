@@ -233,7 +233,7 @@ class LabRepository(private val db: FirebaseFirestore) {
                     "userId" to uid,
                     "title" to title.trim().ifBlank { "Hội thoại hóa học" }.take(200),
                     "mode" to mode.take(60).ifBlank { "GENERAL" },
-                    "lastModel" to lastModel.take(80).ifBlank { "gemini-4-hydrogen" },
+                    "lastModel" to lastModel.take(80).ifBlank { PRIMARY_MODEL_ID },
                     "messages" to safeMsgs,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -245,7 +245,7 @@ class LabRepository(private val db: FirebaseFirestore) {
                 mapOf(
                     "title" to title.trim().ifBlank { "Hội thoại hóa học" }.take(200),
                     "mode" to mode.take(60).ifBlank { "GENERAL" },
-                    "lastModel" to lastModel.take(80).ifBlank { "gemini-4-hydrogen" },
+                    "lastModel" to lastModel.take(80).ifBlank { PRIMARY_MODEL_ID },
                     "messages" to safeMsgs,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )

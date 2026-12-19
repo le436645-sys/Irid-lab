@@ -231,12 +231,15 @@ class AiAssistantTest {
     }
 
     @Test
-    fun aiModelPreference_defaultsToAutoHydrogenAndParsesAllCodes() {
-        assertEquals(AiModelPreference.AUTO_HYDROGEN, AiModelPreference.fromCode(null))
-        assertEquals(AiModelPreference.AUTO_HYDROGEN, AiModelPreference.fromCode("invalid"))
-        assertEquals(AiModelPreference.HYDROGEN_ONLY, AiModelPreference.fromCode("hydrogen_only"))
-        assertEquals(AiModelPreference.BACKUP_38_FLASH, AiModelPreference.fromCode("backup_38_flash"))
-        assertEquals(AiModelPreference.LITE_35_FLASH, AiModelPreference.fromCode("lite_35_flash"))
+    fun aiModelPreference_defaultsToAutoFastAndMigratesLegacyCodes() {
+        assertEquals(AiModelPreference.AUTO_FAST, AiModelPreference.fromCode(null))
+        assertEquals(AiModelPreference.AUTO_FAST, AiModelPreference.fromCode("invalid"))
+        assertEquals(AiModelPreference.AUTO_FAST, AiModelPreference.fromCode("auto_hydrogen"))
+        assertEquals(AiModelPreference.AUTO_FAST, AiModelPreference.fromCode("hydrogen_only"))
+        assertEquals(AiModelPreference.SMART_38_FLASH, AiModelPreference.fromCode("smart_38_flash"))
+        assertEquals(AiModelPreference.SMART_38_FLASH, AiModelPreference.fromCode("backup_38_flash"))
+        assertEquals(AiModelPreference.LITE_ONLY, AiModelPreference.fromCode("lite_only"))
+        assertEquals(AiModelPreference.LITE_ONLY, AiModelPreference.fromCode("lite_35_flash"))
     }
 
     @Test
@@ -261,12 +264,12 @@ class AiAssistantTest {
     @Test
     fun aiConnectionStatus_displayModelLabelIncludesServerVersionOnlyWhenDifferent() {
         assertEquals(
-            "gemini-4-hydrogen",
-            AiConnectionStatus(modelUsed = "gemini-4-hydrogen", serverModelVersion = "gemini-4-hydrogen").displayModelLabel
+            "gemini-3.5-flash-lite",
+            AiConnectionStatus(modelUsed = "gemini-3.5-flash-lite", serverModelVersion = "gemini-3.5-flash-lite").displayModelLabel
         )
         assertEquals(
-            "gemini-4-hydrogen (gemini-4-hydrogen-001)",
-            AiConnectionStatus(modelUsed = "gemini-4-hydrogen", serverModelVersion = "gemini-4-hydrogen-001").displayModelLabel
+            "gemini-3.5-flash-lite (gemini-3.5-flash-lite-001)",
+            AiConnectionStatus(modelUsed = "gemini-3.5-flash-lite", serverModelVersion = "gemini-3.5-flash-lite-001").displayModelLabel
         )
         assertEquals(
             "gemini-3.8-flash",

@@ -124,8 +124,8 @@ fun AiConnectionStatusPill(
             textColor = LabTextSecondary
             label = tr(
                 lang,
-                "Chưa kiểm tra trực tiếp · Chạm để kiểm thử Gemini 4 Hydrogen",
-                "Unverified · Tap to test Gemini 4 Hydrogen live"
+                "Chưa kiểm tra trực tiếp · Chạm để kiểm thử Gemini",
+                "Unverified · Tap to test Gemini live"
             )
         }
         AiConnectionState.CHECKING -> {
@@ -215,7 +215,7 @@ fun AiConnectionStatusPill(
             )
             Icon(
                 imageVector = Icons.Rounded.NetworkCheck,
-                contentDescription = tr(lang, "Mở kiểm thử Gemini 4 Hydrogen", "Open Gemini 4 Hydrogen diagnostics"),
+                contentDescription = tr(lang, "Mở kiểm thử Gemini AI", "Open Gemini AI diagnostics"),
                 tint = textColor,
                 modifier = Modifier.size(16.dp)
             )
@@ -224,7 +224,7 @@ fun AiConnectionStatusPill(
 }
 
 /**
- * Full real-time diagnostic panel for Gemini 4 Hydrogen (no mock results, no fallback).
+ * Full real-time diagnostic panel for active Gemini models (no mock results, no fallback).
  * Reusable inside both the AI Assistant modal bottom sheet and Settings screen.
  */
 @Composable
@@ -302,8 +302,8 @@ fun GeminiDiagnosticsPanel(
                 Text(
                     text = tr(
                         lang,
-                        "Gọi trực tiếp Firebase AI Logic (không fallback sang Flash-Lite, không dữ liệu giả).",
-                        "Calls Firebase AI Logic directly (no fallback to Flash-Lite, no mock data)."
+                        "Gọi trực tiếp Firebase AI Logic (không fallback, không dữ liệu giả).",
+                        "Calls Firebase AI Logic directly (no fallback, no mock data)."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = LabTextMuted
@@ -447,7 +447,7 @@ fun GeminiDiagnosticsPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .testTag("run_all_hydrogen_diagnostics_button")
+                .testTag("run_all_diagnostics_button")
         ) {
             if (isRunning) {
                 CircularProgressIndicator(modifier = Modifier.size(16.dp), color = LabBgDeep, strokeWidth = 2.dp)
@@ -456,7 +456,7 @@ fun GeminiDiagnosticsPanel(
             } else {
                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(tr(lang, "Chạy cả 4 kiểm thử Gemini 4 Hydrogen", "Run all 4 Gemini 4 Hydrogen tests"), fontWeight = FontWeight.Bold)
+                Text(tr(lang, "Chạy cả 4 kiểm thử chẩn đoán AI", "Run all 4 AI diagnostic tests"), fontWeight = FontWeight.Bold)
             }
         }
 

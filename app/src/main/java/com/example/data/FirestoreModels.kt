@@ -133,7 +133,7 @@ data class AiThread(
     val userId: String = "",
     val title: String = "",
     val mode: String = "GENERAL",
-    val lastModel: String = "gemini-4-hydrogen",
+    val lastModel: String = "gemini-3.5-flash-lite",
     val messages: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

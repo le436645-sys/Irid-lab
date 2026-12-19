@@ -1,7 +1,17 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,6 +34,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -71,7 +82,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -80,8 +94,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.core.AppLang
 import com.example.core.ModuleGroup
 import com.example.core.WorkstationModule
+import com.example.core.rememberLabFeedback
 import com.example.core.title
 import com.example.core.tr
+import com.example.ui.components.AmbientGalaxyBackdrop
 import com.example.ui.components.OfflineBanner
 import com.example.ui.components.StatusBadge
 import com.example.ui.theme.LabBgDeep
@@ -95,6 +111,7 @@ import com.example.ui.theme.LabRose
 import com.example.ui.theme.LabTextMuted
 import com.example.ui.theme.LabTextPrimary
 import com.example.ui.theme.LabTextSecondary
+import com.example.ui.theme.LabViolet
 import com.example.ui.viewmodel.WorkstationViewModel
 
 fun moduleIcon(m: WorkstationModule): ImageVector = when (m) {
@@ -151,16 +168,32 @@ fun MainShell(
         WorkstationModule.REACTION_ANALYSIS
     )
 
+    val feedbackHost = rememberLabFeedback()
     val navigate: (WorkstationModule) -> Unit = { m ->
+        if (activeModule != m || showHubSheet) {
+            feedbackHost.tap()
+        }
         activeModule = m
         showHubSheet = false
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(LabBgDeep)) {
         val isWide = maxWidth >= 700.dp
+        val statusPulse = rememberInfiniteTransition(label = "top_status_pulse")
+        val statusDotAlpha by statusPulse.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "status_dot_alpha"
+        )
+
+        AmbientGalaxyBackdrop()
 
         Scaffold(
-            containerColor = LabBgDeep,
+            containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = {
                 SnackbarHost(snackbarHostState) { data ->
@@ -173,60 +206,111 @@ fun MainShell(
                 }
             },
             topBar = {
-                TopAppBar(
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = LabBgSurface,
-                        titleContentColor = LabTextPrimary
-                    ),
-                    title = {
-                        Column {
-                            Text(
-                                text = activeModule.title(lang),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "Irid lab • ${activeModule.number}/17",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOnline) LabEmerald else LabRose
-                            )
+                Column {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = LabBgSurface.copy(alpha = 0.92f),
+                            titleContentColor = LabTextPrimary
+                        ),
+                        title = {
+                            Column {
+                                Text(
+                                    text = activeModule.title(lang),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .alpha(statusDotAlpha)
+                                            .clip(CircleShape)
+                                            .background(if (isOnline) LabEmerald else LabRose)
+                                    )
+                                    Text(
+                                        text = "Irid lab • ${activeModule.number}/17",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isOnline) LabEmerald else LabRose
+                                    )
+                                }
+                            }
+                        },
+                        actions = {
+                            Surface(
+                                onClick = {
+                                    feedbackHost.tap()
+                                    onToggleLang()
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = LabCyanContainer,
+                                border = BorderStroke(1.dp, LabCyan.copy(alpha = 0.4f)),
+                                modifier = Modifier.padding(end = 6.dp).testTag("lang_toggle_button")
+                            ) {
+                                Text(
+                                    text = if (lang == AppLang.VI) "VI" else "EN",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = LabCyan,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    feedbackHost.tap()
+                                    showHubSheet = true
+                                },
+                                modifier = Modifier.testTag("open_module_hub_button")
+                            ) {
+                                Icon(
+                                    Icons.Rounded.GridView,
+                                    contentDescription = tr(lang, "Mở 17 module", "Open 17 modules"),
+                                    tint = LabCyan
+                                )
+                            }
                         }
-                    },
-                    actions = {
-                        Surface(
-                            onClick = onToggleLang,
-                            shape = RoundedCornerShape(50),
-                            color = LabCyanContainer,
-                            border = BorderStroke(1.dp, LabCyan.copy(alpha = 0.4f)),
-                            modifier = Modifier.padding(end = 6.dp).testTag("lang_toggle_button")
-                        ) {
-                            Text(
-                                text = if (lang == AppLang.VI) "VI" else "EN",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = LabCyan,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        LabCyan.copy(alpha = 0.42f),
+                                        LabViolet.copy(alpha = 0.35f),
+                                        Color.Transparent
+                                    )
+                                )
                             )
-                        }
-                        IconButton(
-                            onClick = { showHubSheet = true },
-                            modifier = Modifier.testTag("open_module_hub_button")
-                        ) {
-                            Icon(
-                                Icons.Rounded.GridView,
-                                contentDescription = tr(lang, "Mở 17 module", "Open 17 modules"),
-                                tint = LabCyan
-                            )
-                        }
-                    }
-                )
+                    )
+                }
             },
             bottomBar = {
                 if (!isWide) {
-                    NavigationBar(
-                        containerColor = LabBgSurface,
-                        windowInsets = WindowInsets.navigationBars
-                    ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            LabCyan.copy(alpha = 0.30f),
+                                            LabEmerald.copy(alpha = 0.25f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+                        NavigationBar(
+                            containerColor = LabBgSurface.copy(alpha = 0.94f),
+                            windowInsets = WindowInsets.navigationBars
+                        ) {
                         primaryTabs.forEach { tab ->
                             val selected = activeModule == tab
                             NavigationBarItem(
@@ -257,7 +341,10 @@ fun MainShell(
                         }
                         NavigationBarItem(
                             selected = activeModule !in primaryTabs,
-                            onClick = { showHubSheet = true },
+                            onClick = {
+                                feedbackHost.tap()
+                                showHubSheet = true
+                            },
                             icon = { Icon(Icons.Rounded.GridView, contentDescription = "17 Modules") },
                             label = { Text(tr(lang, "17 mục", "More"), maxLines = 1) },
                             colors = NavigationBarItemDefaults.colors(
@@ -269,6 +356,7 @@ fun MainShell(
                             ),
                             modifier = Modifier.testTag("nav_more_hub")
                         )
+                    }
                     }
                 }
             }
@@ -294,7 +382,10 @@ fun MainShell(
                         }
                         NavigationRailItem(
                             selected = activeModule !in primaryTabs,
-                            onClick = { showHubSheet = true },
+                            onClick = {
+                                feedbackHost.tap()
+                                showHubSheet = true
+                            },
                             icon = { Icon(Icons.Rounded.GridView, contentDescription = "17 Modules") },
                             label = { Text("17", maxLines = 1) }
                         )
@@ -312,7 +403,16 @@ fun MainShell(
                             .fillMaxWidth()
                             .widthIn(max = 840.dp)
                     ) {
-                        Crossfade(targetState = activeModule, label = "module_switch") { mod ->
+                        AnimatedContent(
+                            targetState = activeModule,
+                            transitionSpec = {
+                                (fadeIn(tween(240)) + slideInVertically(
+                                    animationSpec = tween(240, easing = FastOutSlowInEasing),
+                                    initialOffsetY = { 18 }
+                                )) togetherWith fadeOut(tween(140))
+                            },
+                            label = "module_switch"
+                        ) { mod ->
                             when (mod) {
                                 WorkstationModule.DASHBOARD -> DashboardScreen(vm, lang, isOnline, navigate)
                                 WorkstationModule.AI_ASSISTANT -> AiAssistantScreen(vm, lang)
