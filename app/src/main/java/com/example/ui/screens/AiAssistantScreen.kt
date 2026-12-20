@@ -398,16 +398,16 @@ fun AiAssistantScreen(
                 item {
                     val samples = if (lang == AppLang.VI) {
                         listOf(
-                            "KI có công thức hóa học là gì?",
                             "Tính số mol của 9,8 g H₂SO₄.",
                             "Giải thích sự khác nhau giữa iodide và iodate.",
+                            "Tình yêu có giống phản ứng tỏa nhiệt không?",
                             "Phân tích một phổ IR."
                         )
                     } else {
                         listOf(
-                            "What is the chemical formula of potassium iodide?",
                             "Calculate moles in 9.8 g of H₂SO₄.",
                             "Explain the difference between iodide and iodate.",
+                            "Does love resemble an exothermic reaction?",
                             "Analyze an IR spectrum."
                         )
                     }
