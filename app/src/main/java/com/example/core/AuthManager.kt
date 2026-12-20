@@ -11,6 +11,10 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -100,12 +104,25 @@ fun onGoogleSignInClicked(
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
+    val primaryRequest = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val result = try {
+                credentialManager.getCredential(activity, primaryRequest)
+            } catch (_: NoCredentialException) {
+                val fallbackOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackOption)
+                    .build()
+                credentialManager.getCredential(activity, fallbackRequest)
+            }
+
+            val cred = result.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -126,8 +143,29 @@ fun onGoogleSignInClicked(
             } else {
                 Log.e(TAG, "Google Sign-In failed (${e::class.java.simpleName})")
             }
-            onAuthError(e.localizedMessage ?: "Đăng nhập Google thất bại.")
+            onAuthError(formatAuthErrorMessage(e))
         }
+    }
+}
+
+private fun formatAuthErrorMessage(e: Exception): String {
+    val raw = e.localizedMessage.orEmpty()
+    val lower = raw.lowercase()
+    return when {
+        "28444" in lower || "developer console" in lower || "10:" in lower || "[10]" in lower ->
+            "Lỗi chữ ký APK (SHA-1) chưa khớp Firebase/Google OAuth (mã 28444/10). Nếu bạn build APK trên GitHub, hãy đảm bảo đã có file debug.keystore.base64 ở thư mục gốc repo rồi build lại."
+        e is NoCredentialException ->
+            "Không tìm thấy tài khoản Google khả dụng trên thiết bị. Hãy kiểm tra đã đăng nhập tài khoản Google trong Cài đặt máy và cập nhật Google Play Services."
+        e is GetCredentialProviderConfigurationException || e is GetCredentialUnsupportedException ->
+            "Thiết bị chưa hỗ trợ Credential Manager hoặc thiếu Google Play Services."
+        "16" in lower && ("reauth" in lower || "developer" in lower || "caller" in lower) ->
+            "Xác thực Google bị từ chối do chữ ký APK không khớp với SHA-1 đã đăng ký trên Firebase ($raw)."
+        "network" in lower || "timeout" in lower || "unable to resolve" in lower ->
+            "Không thể kết nối máy chủ Google/Firebase. Vui lòng kiểm tra kết nối mạng."
+        e is GetCredentialException && raw.isNotBlank() ->
+            "Đăng nhập Google thất bại: $raw"
+        raw.isNotBlank() -> raw
+        else -> "Đăng nhập Google thất bại."
     }
 }
 
