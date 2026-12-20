@@ -31,6 +31,7 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+          APPCHECK_DEBUG_TOKEN: ${{ secrets.APPCHECK_DEBUG_TOKEN }}
         run: |
           if [ ! -f app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON" ]; then
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
@@ -50,6 +51,11 @@ jobs:
               -storepass android -keypass android \
               -alias androiddebugkey -keyalg RSA -keysize 2048 \
               -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          if [ -n "$APPCHECK_DEBUG_TOKEN" ]; then
+            echo "APPCHECK_DEBUG_TOKEN=$APPCHECK_DEBUG_TOKEN" >> .env
+          else
+            echo "::warning::APPCHECK_DEBUG_TOKEN secret is empty! Firebase AI Logic requests in the APK will fail with HTTP 403 (App Check token is invalid) unless an App Check debug token is provided."
           fi
           if [ ! -f .env ] && [ -f .env.example ]; then
             cp .env.example .env

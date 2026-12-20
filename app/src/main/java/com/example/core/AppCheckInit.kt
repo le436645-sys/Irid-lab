@@ -24,6 +24,7 @@ data class AppCheckRuntimeInfo(
     val providerMode: String = "UNINITIALIZED",
     val debugTokenExtraPresent: Boolean = false,
     val persistedDebugSecretPresent: Boolean = false,
+    val buildConfigTokenPresent: Boolean = false,
     val recaptchaKeyPresent: Boolean = false,
     val installed: Boolean = false,
     val initError: String? = null
@@ -38,31 +39,47 @@ object AppCheckDiagnostics {
 fun configureAppCheck(context: Context, intent: Intent?) {
     var debugTokenExtraPresent = false
     var persistedDebugSecretPresent = false
+    var buildConfigTokenPresent = false
     var recaptchaKeyPresent = false
-    var providerMode = if (BuildConfig.DEBUG) "DEBUG" else "RECAPTCHA"
+    val providerMode = if (BuildConfig.DEBUG) "DEBUG" else "RECAPTCHA"
     try {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }
 
         if (BuildConfig.DEBUG) {
-            val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
-            debugTokenExtraPresent = !debugToken.isNullOrEmpty()
+            val intentToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
+            debugTokenExtraPresent = !intentToken.isNullOrEmpty()
+
+            val buildConfigToken = try {
+                val field = BuildConfig::class.java.getField("APPCHECK_DEBUG_TOKEN")
+                field.get(null) as? String
+            } catch (_: Exception) {
+                ""
+            }
+            buildConfigTokenPresent = !buildConfigToken.isNullOrBlank()
+
+            val activeToken = when {
+                !intentToken.isNullOrBlank() -> intentToken
+                !buildConfigToken.isNullOrBlank() -> buildConfigToken
+                else -> null
+            }
+
             val persistenceKey = FirebaseApp.getInstance().persistenceKey
             val prefs = context.getSharedPreferences(
                 "$DEBUG_STORE_PREFIX$persistenceKey",
                 Context.MODE_PRIVATE
             )
-            if (debugTokenExtraPresent) {
-                // Must use synchronous commit() so DebugAppCheckProviderFactory reads it immediately.
+
+            if (!activeToken.isNullOrBlank()) {
                 prefs.edit()
-                    .putString(DEBUG_SECRET_KEY, debugToken)
+                    .putString(DEBUG_SECRET_KEY, activeToken)
                     .commit()
                 persistedDebugSecretPresent = true
-                Log.d(TAG, "App Check debug secret configured successfully.")
+                Log.d(TAG, "App Check debug secret successfully set from override source.")
             } else {
                 persistedDebugSecretPresent = !prefs.getString(DEBUG_SECRET_KEY, null).isNullOrBlank()
-                Log.w(TAG, "No debug token found in Intent extra (persisted=$persistedDebugSecretPresent).")
+                Log.w(TAG, "No override debug token found (persisted=$persistedDebugSecretPresent).")
             }
 
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
@@ -72,6 +89,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 providerMode = providerMode,
                 debugTokenExtraPresent = debugTokenExtraPresent,
                 persistedDebugSecretPresent = persistedDebugSecretPresent,
+                buildConfigTokenPresent = buildConfigTokenPresent,
                 recaptchaKeyPresent = false,
                 installed = true,
                 initError = null
@@ -94,30 +112,17 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                         providerMode = providerMode,
                         debugTokenExtraPresent = false,
                         persistedDebugSecretPresent = false,
+                        buildConfigTokenPresent = false,
                         recaptchaKeyPresent = true,
                         installed = true,
                         initError = null
                     )
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
-                    val err = "recaptcha_site_key resource string is blank."
-                    Log.e(TAG, err)
-                    AppCheckDiagnostics.info = AppCheckRuntimeInfo(
-                        providerMode = providerMode,
-                        recaptchaKeyPresent = false,
-                        installed = false,
-                        initError = err
-                    )
+                    installPlayIntegrityFallback(providerMode)
                 }
             } else {
-                val err = "recaptcha_site_key string resource not found in package."
-                Log.e(TAG, err)
-                AppCheckDiagnostics.info = AppCheckRuntimeInfo(
-                    providerMode = providerMode,
-                    recaptchaKeyPresent = false,
-                    installed = false,
-                    initError = err
-                )
+                installPlayIntegrityFallback(providerMode)
             }
         }
     } catch (e: Exception) {
@@ -131,9 +136,45 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             providerMode = providerMode,
             debugTokenExtraPresent = debugTokenExtraPresent,
             persistedDebugSecretPresent = persistedDebugSecretPresent,
+            buildConfigTokenPresent = buildConfigTokenPresent,
             recaptchaKeyPresent = recaptchaKeyPresent,
             installed = false,
             initError = safeMsg
+        )
+    }
+}
+
+private fun installPlayIntegrityFallback(providerMode: String) {
+    try {
+        val providerFactoryClass = Class.forName("com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory")
+        val getInstanceMethod = providerFactoryClass.getMethod("getInstance")
+        val factory = getInstanceMethod.invoke(null)
+        val instanceMethod = FirebaseAppCheck::class.java.getMethod("getInstance")
+        val appCheckInstance = instanceMethod.invoke(null)
+        val installMethod = FirebaseAppCheck::class.java.getMethod("installAppCheckProviderFactory", com.google.firebase.appcheck.AppCheckProviderFactory::class.java)
+        installMethod.invoke(appCheckInstance, factory)
+
+        AppCheckDiagnostics.info = AppCheckRuntimeInfo(
+            providerMode = "$providerMode+PlayIntegrity",
+            debugTokenExtraPresent = false,
+            persistedDebugSecretPresent = false,
+            buildConfigTokenPresent = false,
+            recaptchaKeyPresent = false,
+            installed = true,
+            initError = null
+        )
+        Log.d(TAG, "PlayIntegrityAppCheckProviderFactory installed successfully.")
+    } catch (t: Throwable) {
+        val err = "Play Integrity provider unavailable: ${t.message}"
+        Log.w(TAG, err)
+        AppCheckDiagnostics.info = AppCheckRuntimeInfo(
+            providerMode = providerMode,
+            debugTokenExtraPresent = false,
+            persistedDebugSecretPresent = false,
+            buildConfigTokenPresent = false,
+            recaptchaKeyPresent = false,
+            installed = false,
+            initError = err
         )
     }
 }
